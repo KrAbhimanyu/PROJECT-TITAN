@@ -10,6 +10,9 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
 /**
  * Offline read-only Room cache for PROJECT TITAN Android.
  * Explicitly persists dataMode and cachedAtUtc so offline screens always show stale-data warnings
@@ -22,6 +25,7 @@ data class CachedInstrumentEntity(
     val canonicalName: String,
     val exchangeCode: String,
     val assetClass: String,
+    val sector: String = "General",
     val currency: String,
     val lastPrice: Double,
     val changePct: Double,
@@ -39,7 +43,15 @@ interface InstrumentCacheDao {
     suspend fun upsertAll(items: List<CachedInstrumentEntity>)
 }
 
-@Database(entities = [CachedInstrumentEntity::class], version = 1, exportSchema = true)
+@Database(entities = [CachedInstrumentEntity::class], version = 2, exportSchema = true)
 abstract class TitanLocalDatabase : RoomDatabase() {
     abstract fun instrumentCacheDao(): InstrumentCacheDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cached_instruments ADD COLUMN sector TEXT NOT NULL DEFAULT 'General'")
+            }
+        }
+    }
 }

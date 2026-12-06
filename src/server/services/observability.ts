@@ -88,6 +88,17 @@ export function getObservabilitySnapshot(db: Database.Database) {
   ).c;
 
   const integrity = db.pragma('integrity_check') as Array<{ integrity_check: string }>;
+  const mem = process.memoryUsage();
+  const rssMb = Number((mem.rss / (1024 * 1024)).toFixed(2));
+  const heapUsedMb = Number((mem.heapUsed / (1024 * 1024)).toFixed(2));
+  const heapTotalMb = Number((mem.heapTotal / (1024 * 1024)).toFixed(2));
+  const since24h = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const ai24hCost = (
+    db
+      .prepare('SELECT COALESCE(SUM(estimated_cost_usd), 0) as c FROM ai_telemetry WHERE created_at_utc >= ?')
+      .get(since24h) as { c: number }
+  ).c;
+  const dailyCostCapUsd = Number(process.env.AI_DAILY_COST_CAP_USD) > 0 ? Number(process.env.AI_DAILY_COST_CAP_USD) : 5.0;
 
   return {
     uptimeSeconds: Math.round((Date.now() - new Date(counters.startedAtUtc).getTime()) / 1000),
@@ -99,6 +110,21 @@ export function getObservabilitySnapshot(db: Database.Database) {
       totalCalls: aiSummary.total_calls,
       avgLatencyMs: Math.round(aiSummary.avg_latency_ms),
       totalEstimatedCostUsd: Number(aiSummary.total_cost_usd.toFixed(6)),
+      spentLast24hUsd: Number(ai24hCost.toFixed(6)),
+      dailyCostCapUsd,
+      costBudgetExhausted: ai24hCost >= dailyCostCapUsd,
+    },
+    resources: {
+      rssMb,
+      heapUsedMb,
+      heapTotalMb,
+      nodeVersion: process.version,
+    },
+    alertThresholds: {
+      memoryAlertActive: rssMb > 1024,
+      reconciliationBacklogAlert: reconPending > 0,
+      modelDriftAlertActive: driftModels > 0,
+      aiCostBudgetAlert: ai24hCost >= dailyCostCapUsd * 0.85,
     },
     dataQualityEventsCount: dqEvents,
     pendingBrokerReconciliations: reconPending,

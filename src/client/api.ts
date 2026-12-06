@@ -26,7 +26,7 @@ export class ApiError extends Error {
 
 export async function apiRequest<T>(
   path: string,
-  options?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown }
+  options?: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown }
 ): Promise<ApiEnvelope<T>> {
   const headers: Record<string, string> = {
     Accept: 'application/json',

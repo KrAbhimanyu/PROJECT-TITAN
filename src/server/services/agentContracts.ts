@@ -5,6 +5,7 @@ import type { AiResearchRun, ConfidenceDecomposition } from '../../shared/types.
 export type AgentExecutionStatus =
   | 'EXECUTABLE_LIVE_ORCHESTRATOR'
   | 'EXECUTABLE_DEDICATED_ENDPOINT'
+  | 'EXECUTABLE_SPECIALIST_ENDPOINT'
   | 'DETERMINISTIC_ENGINE'
   | 'METADATA_CONTRACT_ONLY';
 
@@ -31,13 +32,13 @@ const PROHIBITED_FOR_ALL_LLM_AGENTS = [
 ];
 
 /**
- * Honest execution audit of all 20 registered agents — distinguishing real runtime execution
- * from deterministic engines and contract-only metadata definitions.
+ * Honest execution audit of all 20 registered agents — distinguishing live LLM orchestrator
+ * agents, dedicated endpoints, executable DB-backed specialist endpoints, and deterministic engines.
  */
 export function getAgentExecutionAudit(): AgentAuditRecord[] {
   return SPECIALIST_AGENTS.map((a) => {
     let executionStatus: AgentExecutionStatus = 'METADATA_CONTRACT_ONLY';
-    let modelIdentifier = 'gemini-4-hydrogen (@google/genai v3.7.0)';
+    let modelIdentifier = 'gemini-4-hydrogen (@google/genai)';
 
     if (a.isDeterministicNonLLM) {
       executionStatus = 'DETERMINISTIC_ENGINE';
@@ -46,6 +47,9 @@ export function getAgentExecutionAudit(): AgentAuditRecord[] {
       executionStatus = 'EXECUTABLE_LIVE_ORCHESTRATOR';
     } else if ([18, 19].includes(a.number)) {
       executionStatus = 'EXECUTABLE_DEDICATED_ENDPOINT';
+    } else if ([6, 8, 13, 16, 20].includes(a.number)) {
+      executionStatus = 'EXECUTABLE_SPECIALIST_ENDPOINT';
+      modelIdentifier = 'specialist-evidence-executor-v1.1 (DB-grounded + sandboxed)';
     } else if ([1, 9, 10, 11, 14].includes(a.number)) {
       executionStatus = 'DETERMINISTIC_ENGINE';
       modelIdentifier = 'deterministic-finance-and-sql-engine-v1.2';
@@ -60,11 +64,13 @@ export function getAgentExecutionAudit(): AgentAuditRecord[] {
       modelIdentifier,
       permittedTools: a.permissions,
       prohibitedTools: PROHIBITED_FOR_ALL_LLM_AGENTS,
-      timeoutMs: a.isDeterministicNonLLM ? 2000 : 25000,
+      timeoutMs: a.isDeterministicNonLLM || [6, 8, 13, 16, 20].includes(a.number) ? 2000 : 25000,
       evidenceRequired: [3, 4, 5, 6, 15, 17, 20].includes(a.number),
       failureBehaviour: a.isDeterministicNonLLM
         ? 'Fail-closed REJECTED decision + immutable audit event'
-        : 'Propagate HTTP 503 AI_PROVIDER_ERROR; never fabricate synthetic consensus',
+        : [6, 8, 13, 16, 20].includes(a.number)
+          ? 'Enforce permission/schema validation + return INSUFFICIENT_EVIDENCE or HTTP 400/403; never fabricate data'
+          : 'Propagate HTTP 503 AI_PROVIDER_ERROR or 429 AI_COST_BUDGET_EXCEEDED; never fabricate synthetic consensus',
     };
   });
 }

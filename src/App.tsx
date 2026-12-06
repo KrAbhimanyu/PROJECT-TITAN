@@ -3,6 +3,7 @@ import {
   Activity,
   BarChart3,
   Brain,
+  BookOpen,
   Briefcase,
   Calendar,
   Compass,
@@ -11,10 +12,12 @@ import {
   Globe,
   Landmark,
   LayoutDashboard,
+  Layers,
   Menu,
   Moon,
   Newspaper,
   Scale,
+  Server,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -47,6 +50,16 @@ import {
   PortfolioDigitalTwinWorkspace,
   WealthTaxJournalWorkspace,
 } from './client/components/WealthAndGovernanceWorkspaces.tsx';
+import {
+  BetaOperationsAndAccountWorkspace,
+  DigitalTwinLabWorkspace,
+  InstitutionalResearchWorkspace,
+} from './client/components/Milestone13Workspaces.tsx';
+import {
+  BetaOnboardingAndCommercialWorkspace,
+  PlatformReadinessAndAiQualityWorkspace,
+} from './client/components/Milestone14Workspaces.tsx';
+import { ReleaseExecutionAndPilotWorkspace } from './client/components/Milestone15Workspace.tsx';
 
 type NavGroup = {
   heading: string;
@@ -67,6 +80,7 @@ const NAV_GROUPS: NavGroup[] = [
     heading: 'Research & AI Brain',
     items: [
       { id: 'research', label: 'Instrument Research', icon: FileSearch },
+      { id: 'institutional-research', label: 'Company Dossier & Reports', icon: BookOpen },
       { id: 'news', label: 'News & Macro', icon: Newspaper },
       { id: 'ai-brain', label: 'TITAN AI Brain', icon: Brain },
     ],
@@ -84,6 +98,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'risk', label: 'Risk Guardian', icon: ShieldCheck },
       { id: 'portfolio', label: 'Portfolio & Digital Twin', icon: Briefcase },
+      { id: 'digital-twin-lab', label: 'Digital Twin Stress Lab', icon: Layers },
       { id: 'funds', label: 'Funds, SIP & Bonds', icon: Landmark },
       { id: 'wealth', label: 'Goals, Tax & Journal', icon: Wallet },
       { id: 'copilot', label: 'Finance Copilot', icon: Sparkles },
@@ -93,6 +108,10 @@ const NAV_GROUPS: NavGroup[] = [
     heading: 'Security & Governance',
     items: [
       { id: 'governance', label: 'Security, Brokers & Audit', icon: Scale },
+      { id: 'beta-ops', label: 'Beta Ops, Feeds & Account', icon: Server },
+      { id: 'beta-onboarding', label: 'Beta Onboarding & Plans', icon: Compass },
+      { id: 'readiness-ai-quality', label: 'Readiness & AI Quality', icon: ShieldCheck },
+      { id: 'release-pilot', label: 'Release, Pentest & DR Pilot', icon: Server },
     ],
   },
 ];
@@ -303,6 +322,12 @@ export default function App() {
               onTradePaperInstrument={handleTradePaper}
             />
           )}
+          {activeTab === 'institutional-research' && (
+            <InstitutionalResearchWorkspace
+              initialInstrumentId={selectedInstrumentId}
+              instruments={instruments}
+            />
+          )}
           {activeTab === 'news' && <NewsMacroWorkspace />}
           {activeTab === 'ai-brain' && (
             <AiBrainWorkspace initialInstrumentId={selectedInstrumentId} instruments={instruments} />
@@ -318,12 +343,19 @@ export default function App() {
           {activeTab === 'portfolio' && (
             <PortfolioDigitalTwinWorkspace onSelectInstrument={handleSelectInstrument} />
           )}
+          {activeTab === 'digital-twin-lab' && <DigitalTwinLabWorkspace />}
           {activeTab === 'funds' && <FundsSipBondsWorkspace onSelectInstrument={handleSelectInstrument} />}
           {activeTab === 'wealth' && <WealthTaxJournalWorkspace />}
           {activeTab === 'copilot' && <FinanceCopilotWorkspace />}
           {activeTab === 'governance' && (
             <GovernanceAndSecurityWorkspace authState={authState} onAuthChanged={refreshAuth} />
           )}
+          {activeTab === 'beta-ops' && (
+            <BetaOperationsAndAccountWorkspace authState={authState} onAuthChanged={refreshAuth} />
+          )}
+          {activeTab === 'beta-onboarding' && <BetaOnboardingAndCommercialWorkspace authState={authState} />}
+          {activeTab === 'readiness-ai-quality' && <PlatformReadinessAndAiQualityWorkspace authState={authState} />}
+          {activeTab === 'release-pilot' && <ReleaseExecutionAndPilotWorkspace authState={authState} />}
         </main>
       </div>
     </div>

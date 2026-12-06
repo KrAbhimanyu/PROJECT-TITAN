@@ -133,7 +133,7 @@ export function strictCorsMiddleware(req: Request, res: Response, next: NextFunc
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Request-Id');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -160,7 +160,11 @@ export function strictCorsMiddleware(req: Request, res: Response, next: NextFunc
  * from ever modifying Risk Guardian rules or submitting orders.
  */
 export function blockAiActorOnProtectedDomain(req: Request, res: Response, next: NextFunction): void {
-  const aiAgentHeader = req.headers['x-titan-agent-id'] || req.headers['x-ai-agent'];
+  const actorType = String(req.headers['x-titan-actor-type'] ?? '').toUpperCase();
+  const aiAgentHeader =
+    req.headers['x-titan-agent-id'] ||
+    req.headers['x-ai-agent'] ||
+    (actorType.includes('AI') ? actorType : '');
   if (aiAgentHeader) {
     res.status(403).json({
       error: {
@@ -172,3 +176,93 @@ export function blockAiActorOnProtectedDomain(req: Request, res: Response, next:
   }
   next();
 }
+
+const SENSITIVE_KEY_PATTERN = /(password|passcode|secret|token|authorization|apikey|api_key|private_key|card|cvv|pan_number|ssn|cookie)/i;
+const SENSITIVE_VALUE_PATTERNS = [
+  /AIza[0-9A-Za-z_-]{20,}/g,
+  /sk-[0-9A-Za-z]{16,}/g,
+  /Bearer\s+[A-Za-z0-9._-]{16,}/gi,
+  /\b(?:\d[ -]*?){13,16}\b/g,
+];
+
+export function redactSensitiveString(input: string): string {
+  let out = input;
+  for (const pat of SENSITIVE_VALUE_PATTERNS) {
+    out = out.replace(pat, '[REDACTED]');
+  }
+  return out;
+}
+
+/**
+ * Recursively redacts secrets, credentials, authorization tokens, and payment-card-like patterns
+ * prior to structured logging or diagnostic responses.
+ */
+export function redactSensitiveObject(value: unknown, depth = 0): unknown {
+  if (depth > 6) return '[TRUNCATED]';
+  if (typeof value === 'string') return redactSensitiveString(value);
+  if (Array.isArray(value)) return value.map((item) => redactSensitiveObject(item, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SENSITIVE_KEY_PATTERN.test(k) ? '[REDACTED]' : redactSensitiveObject(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function getSecurityPostureReport() {
+  return {
+    evaluatedAtUtc: new Date().toISOString(),
+    controls: {
+      tenantIsolation: {
+        status: 'VERIFIED',
+        detail: 'User-scoped portfolio/watchlist/feedback ownership checks + PostgreSQL RLS migration parity.',
+      },
+      rbac: {
+        status: 'VERIFIED',
+        detail: 'ADMIN / ANALYST / VIEWER server-side role enforcement; invite redemption restricted to VIEWER/ANALYST.',
+      },
+      authenticationAndTokenRotation: {
+        status: 'VERIFIED',
+        detail: 'Scrypt password hashing, Firebase Google Sign-In verification, Bearer sessions, /auth/refresh rotation & immediate suspension revocation.',
+      },
+      mfaReadiness: {
+        status: 'PARTIALLY_VERIFIED',
+        detail: 'Firebase Auth multi-factor enrollment supported at identity provider layer; native TOTP enrollment for local password accounts planned post-beta.',
+      },
+      encryptionAndSecrets: {
+        status: 'VERIFIED',
+        detail: 'TLS terminated at ingress; secrets exclusively in server-side env/Secret Manager; zero keys in frontend or Android code.',
+      },
+      dataExportAndDeletion: {
+        status: 'VERIFIED',
+        detail: 'Self-service JSON export, account deactivation, and deletion-request workflow preserving immutable financial audit logs.',
+      },
+      auditImmutability: {
+        status: 'VERIFIED',
+        detail: 'SQLite & PostgreSQL BEFORE UPDATE/DELETE triggers prevent audit_logs tampering.',
+      },
+      rateLimitingAndAbuseControl: {
+        status: 'VERIFIED',
+        detail: 'Per-IP/route sliding-window rate limits with HTTP 429; optional Redis store documented for multi-node deployments.',
+      },
+      uploadValidationAndSsrf: {
+        status: 'VERIFIED',
+        detail: 'Strict MIME/size/path-confinement upload validation and RFC1918/loopback/metadata SSRF URL filter.',
+      },
+      loggingRedaction: {
+        status: 'VERIFIED',
+        detail: 'Recursive secret, Bearer token, API key, and card-number redaction utility verified by unit tests.',
+      },
+    },
+    regulatoryDisclaimer:
+      'Security controls are engineering safeguards only and do NOT constitute formal legal, SOC 2, SEBI, SEC, FINRA, GDPR, or DPDP regulatory certification.',
+    jurisdictionRequirements: [
+      'India (SEBI IA/RA & DPDP Act 2023): Independent legal review required prior to any commercial advisory, live broker routing, or Indian resident data localization commitments.',
+      'United States (SEC / FINRA): Automated advice or trade execution remains prohibited; research remains educational/decision-support only.',
+      'EU / UK (GDPR / FCA): DPA, lawful basis records, and automated erasure pipelines must be finalized before general public EU/UK launch.',
+    ],
+  };
+}
+

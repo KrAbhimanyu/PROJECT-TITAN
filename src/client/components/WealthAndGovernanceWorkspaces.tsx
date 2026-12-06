@@ -13,6 +13,7 @@ import {
 import { ExternalLink, Lock, Shield, Sparkles } from 'lucide-react';
 import type { DigitalTwinScenarioResult, Instrument, PortfolioHolding } from '../../shared/types.ts';
 import { apiRequest, formatMoney, formatSignedPct, formatUtcShort, setAuthToken } from '../api.ts';
+import { signInWithGooglePopup, signOutFirebaseClient } from '../../lib/firebase.ts';
 
 export function PortfolioDigitalTwinWorkspace({
   onSelectInstrument,
@@ -698,8 +699,23 @@ export function GovernanceAndSecurityWorkspace({
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setAuthMsg(null);
+    try {
+      const fb = await signInWithGooglePopup();
+      setAuthToken(fb.idToken);
+      setAuthMsg(`Signed in with Google as ${fb.email}.`);
+      await onAuthChanged();
+      await load();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
+    }
+  };
+
   const handleLogout = async () => {
     await apiRequest('/auth/logout', { method: 'POST' });
+    await signOutFirebaseClient().catch(() => {});
     setAuthToken(null);
     await onAuthChanged();
     await load();
@@ -749,11 +765,22 @@ export function GovernanceAndSecurityWorkspace({
             <button type="submit" className="px-4 py-1.5 font-medium bg-blue-700 hover:bg-blue-800 text-white rounded">Claim Admin Workspace</button>
           </form>
         ) : (
-          <form onSubmit={handleLogin} className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded" />
-            <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password / Admin Passcode" className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded" />
-            <button type="submit" className="px-4 py-1.5 font-medium bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 rounded">Sign In</button>
-          </form>
+          <div className="space-y-3">
+            <form onSubmit={handleLogin} className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded" />
+              <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password / Admin Passcode" className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded" />
+              <button type="submit" className="px-4 py-1.5 font-medium bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 rounded">Sign In</button>
+            </form>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                className="px-4 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded"
+              >
+                Continue with Google (Firebase Auth)
+              </button>
+            </div>
+          </div>
         )}
         {authMsg && <p className="text-xs text-emerald-700 dark:text-emerald-400">{authMsg}</p>}
         {authError && <p className="text-xs text-red-600 dark:text-red-400">{authError}</p>}

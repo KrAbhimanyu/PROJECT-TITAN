@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { NextFunction, Request, Response } from 'express';
 import type { UserRole } from '../../shared/types.ts';
+import { verifyFirebaseIdToken } from '../../lib/firebase-admin.ts';
 
 export interface AuthUser {
   id: string;
@@ -108,6 +109,155 @@ export function bootstrapAdminUser(
   };
 }
 
+const authFailureTimestamps: number[] = [];
+
+export function recordAuthFailure(): void {
+  const now = Date.now();
+  authFailureTimestamps.push(now);
+  // Keep sliding 15-minute window
+  const cutoff = now - 15 * 60_000;
+  while (authFailureTimestamps.length > 0 && authFailureTimestamps[0] < cutoff) {
+    authFailureTimestamps.shift();
+  }
+}
+
+export function getRecentAuthFailureCount(windowMs = 15 * 60_000): number {
+  const cutoff = Date.now() - windowMs;
+  while (authFailureTimestamps.length > 0 && authFailureTimestamps[0] < cutoff) {
+    authFailureTimestamps.shift();
+  }
+  return authFailureTimestamps.length;
+}
+
+export function resetAuthFailureCounterForTests(): void {
+  authFailureTimestamps.length = 0;
+}
+
+function getAccountStatusDirect(db: Database.Database, userId: string): string {
+  try {
+    const row = db.prepare('SELECT status FROM user_account_profiles WHERE user_id = ?').get(userId) as
+      | { status: string }
+      | undefined;
+    return row?.status ?? 'ACTIVE';
+  } catch {
+    return 'ACTIVE';
+  }
+}
+
+export function registerStandardUser(
+  db: Database.Database,
+  params: {
+    email: string;
+    displayName: string;
+    password: string;
+    inviteCode?: string;
+    acceptConsent?: boolean;
+    requestId: string;
+  }
+): { user: AuthUser; token: string } {
+  const normalizedEmail = params.email.toLowerCase().trim();
+  if (params.password.length < 8) {
+    throw new Error('Password must be at least 8 characters.');
+  }
+  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail) as { id: string } | undefined;
+  if (existing) {
+    throw new Error('EMAIL_ALREADY_REGISTERED');
+  }
+
+  // Enforce beta registration controls (registration_mode + max_beta_users + invitation validation)
+  const betaCfg = db.prepare("SELECT registration_mode, max_beta_users, active_terms_version, active_privacy_version FROM beta_config WHERE id = 'default'").get() as
+    | {
+        registration_mode: 'OPEN' | 'INVITE_ONLY' | 'CLOSED';
+        max_beta_users: number;
+        active_terms_version: string;
+        active_privacy_version: string;
+      }
+    | undefined;
+
+  const userCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;
+  if (betaCfg && betaCfg.registration_mode === 'CLOSED') {
+    throw new Error('BETA_REGISTRATION_CLOSED');
+  }
+  if (betaCfg && userCount >= betaCfg.max_beta_users) {
+    throw new Error('BETA_CAPACITY_REACHED');
+  }
+
+  // Least-privilege invariant: self-registration defaults to VIEWER and can NEVER become ADMIN.
+  let assignedRole: UserRole = 'VIEWER';
+  let redeemedInviteCode: string | null = null;
+  const trimmedInvite = params.inviteCode?.trim().toUpperCase();
+
+  if (betaCfg?.registration_mode === 'INVITE_ONLY' || trimmedInvite) {
+    if (!trimmedInvite) {
+      throw new Error('BETA_INVITE_REQUIRED');
+    }
+    const invite = db
+      .prepare('SELECT code, email, assigned_role, status, expires_at_utc FROM beta_invitations WHERE code = ?')
+      .get(trimmedInvite) as
+      | { code: string; email: string | null; assigned_role: string; status: string; expires_at_utc: string }
+      | undefined;
+
+    if (!invite || invite.status !== 'ACTIVE' || new Date(invite.expires_at_utc).getTime() <= Date.now()) {
+      throw new Error('INVALID_OR_EXPIRED_INVITE');
+    }
+    if (invite.email && invite.email.toLowerCase() !== normalizedEmail) {
+      throw new Error('INVITE_EMAIL_MISMATCH');
+    }
+    // Strictly allow VIEWER or ANALYST only — never ADMIN
+    assignedRole = invite.assigned_role === 'ANALYST' ? 'ANALYST' : 'VIEWER';
+    redeemedInviteCode = invite.code;
+  }
+
+  const userId = crypto.randomUUID();
+  const { hash, salt } = hashPassword(params.password);
+  const nowUtc = new Date().toISOString();
+
+  const registerTx = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO users (id, email, display_name, role, password_hash, password_salt, mfa_enabled, created_at_utc)
+      VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+    `).run(userId, normalizedEmail, params.displayName.trim(), assignedRole, hash, salt, nowUtc);
+
+    db.prepare(`
+      INSERT INTO user_account_profiles (
+        user_id, status, terms_version, privacy_version, consent_accepted_at_utc, invite_code_used, updated_at_utc
+      ) VALUES (?, 'ACTIVE', ?, ?, ?, ?, ?)
+    `).run(
+      userId,
+      betaCfg?.active_terms_version ?? '2026-04-v1',
+      betaCfg?.active_privacy_version ?? '2026-04-v1',
+      params.acceptConsent ? nowUtc : null,
+      redeemedInviteCode,
+      nowUtc
+    );
+
+    if (redeemedInviteCode) {
+      db.prepare("UPDATE beta_invitations SET status = 'REDEEMED', redeemed_by_user_id = ? WHERE code = ?").run(
+        userId,
+        redeemedInviteCode
+      );
+    }
+
+    writeAuditLog(db, {
+      eventType: 'AUTH_USER_REGISTERED',
+      actorId: userId,
+      actorRole: assignedRole,
+      entityType: 'USER',
+      entityId: userId,
+      payload: { email: normalizedEmail, assignedRole, inviteCodeUsed: redeemedInviteCode, consentAccepted: Boolean(params.acceptConsent) },
+      requestId: params.requestId,
+    });
+  });
+
+  registerTx();
+
+  const token = createSession(db, userId, assignedRole);
+  return {
+    user: { id: userId, email: normalizedEmail, displayName: params.displayName.trim(), role: assignedRole },
+    token,
+  };
+}
+
 export function createSession(db: Database.Database, userId: string, role: UserRole): string {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const now = new Date();
@@ -117,6 +267,64 @@ export function createSession(db: Database.Database, userId: string, role: UserR
     VALUES (?, ?, ?, ?, ?, NULL)
   `).run(hashToken(rawToken), userId, role, now.toISOString(), exp.toISOString());
   return rawToken;
+}
+
+export function refreshSession(
+  db: Database.Database,
+  rawToken: string,
+  requestId: string
+): { user: AuthUser; token: string; expiresAtUtc: string } | null {
+  const tokenHash = hashToken(rawToken);
+  const existing = db
+    .prepare(`
+      SELECT s.user_id, s.role, s.expires_at_utc, s.revoked_at_utc, u.email, u.display_name
+      FROM sessions s
+      JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = ?
+    `)
+    .get(tokenHash) as
+    | {
+        user_id: string;
+        role: UserRole;
+        expires_at_utc: string;
+        revoked_at_utc: string | null;
+        email: string;
+        display_name: string;
+      }
+    | undefined;
+
+  if (!existing || existing.revoked_at_utc || new Date(existing.expires_at_utc).getTime() <= Date.now()) {
+    return null;
+  }
+  if (getAccountStatusDirect(db, existing.user_id) !== 'ACTIVE') {
+    return null;
+  }
+
+  const nowUtc = new Date().toISOString();
+  db.prepare('UPDATE sessions SET revoked_at_utc = ? WHERE token_hash = ?').run(nowUtc, tokenHash);
+  const newToken = createSession(db, existing.user_id, existing.role);
+  const expiresAtUtc = new Date(Date.now() + SESSION_TTL_HOURS * 3600 * 1000).toISOString();
+
+  writeAuditLog(db, {
+    eventType: 'AUTH_SESSION_REFRESHED',
+    actorId: existing.user_id,
+    actorRole: existing.role,
+    entityType: 'SESSION',
+    entityId: existing.user_id,
+    payload: { rotatedAtUtc: nowUtc },
+    requestId,
+  });
+
+  return {
+    user: {
+      id: existing.user_id,
+      email: existing.email,
+      displayName: existing.display_name,
+      role: existing.role,
+    },
+    token: newToken,
+    expiresAtUtc,
+  };
 }
 
 export function loginUser(
@@ -165,7 +373,14 @@ export function loginUser(
     | undefined;
 
   if (!row || !verifyPassword(params.password, row.password_hash, row.password_salt)) {
+    recordAuthFailure();
     return null;
+  }
+
+  const accountStatus = getAccountStatusDirect(db, row.id);
+  if (accountStatus !== 'ACTIVE') {
+    recordAuthFailure();
+    throw new Error(`ACCOUNT_INACTIVE:${accountStatus}`);
   }
 
   const token = createSession(db, row.id, row.role);
@@ -205,7 +420,7 @@ export function revokeSession(db: Database.Database, rawToken: string, requestId
 }
 
 export function attachAuthMiddleware(db: Database.Database) {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     authReq.requestId = (req.headers['x-request-id'] as string) || crypto.randomUUID();
     authReq.authUser = null;
@@ -233,13 +448,51 @@ export function attachAuthMiddleware(db: Database.Database) {
             }
           | undefined;
 
-        if (session && !session.revoked_at_utc && new Date(session.expires_at_utc).getTime() > Date.now()) {
+        if (
+          session &&
+          !session.revoked_at_utc &&
+          new Date(session.expires_at_utc).getTime() > Date.now() &&
+          getAccountStatusDirect(db, session.user_id) === 'ACTIVE'
+        ) {
           authReq.authUser = {
             id: session.user_id,
             email: session.email,
             displayName: session.display_name,
             role: session.role,
           };
+        } else if (token.split('.').length === 3) {
+          // Verify Firebase Auth ID token (Google Sign-In / Cloud SQL auth)
+          const fbIdentity = await verifyFirebaseIdToken(token);
+          if (fbIdentity) {
+            let localUser = db
+              .prepare('SELECT id, email, display_name, role FROM users WHERE email = ?')
+              .get(fbIdentity.email) as
+              | { id: string; email: string; display_name: string; role: UserRole }
+              | undefined;
+            if (!localUser) {
+              const newId = `fb-${fbIdentity.uid}`;
+              const role: UserRole = hasAdminUser(db) ? 'ANALYST' : 'ADMIN';
+              const { hash, salt } = hashPassword(crypto.randomBytes(24).toString('hex'));
+              db.prepare(`
+                INSERT OR IGNORE INTO users (id, email, display_name, role, password_hash, password_salt, mfa_enabled, created_at_utc)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+              `).run(newId, fbIdentity.email, fbIdentity.displayName, role, hash, salt, new Date().toISOString());
+              localUser = {
+                id: newId,
+                email: fbIdentity.email,
+                display_name: fbIdentity.displayName,
+                role,
+              };
+            }
+            if (getAccountStatusDirect(db, localUser.id) === 'ACTIVE') {
+              authReq.authUser = {
+                id: localUser.id,
+                email: localUser.email,
+                displayName: localUser.display_name,
+                role: localUser.role,
+              };
+            }
+          }
         }
       }
     }

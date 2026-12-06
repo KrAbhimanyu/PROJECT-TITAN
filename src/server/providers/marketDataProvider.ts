@@ -74,6 +74,24 @@ export function getProviderHealthStatuses(): ProviderHealthStatus[] {
   ];
 }
 
+export function evaluateInstrumentSession(
+  timezone: string,
+  openLocal: string,
+  closeLocal: string,
+  holidays: string[],
+  assetClass?: AssetClass,
+  now = new Date()
+): { isOpenNow: boolean; nextSessionNote: string } {
+  if (assetClass === 'DIGITAL_ASSET' && timezone === 'UTC') {
+    const utcTime = now.toISOString().slice(11, 16);
+    return {
+      isOpenNow: true,
+      nextSessionNote: `24/7 Digital Asset Market (${utcTime} UTC)`,
+    };
+  }
+  return evaluateExchangeSession(timezone, openLocal, closeLocal, holidays, now);
+}
+
 function evaluateExchangeSession(
   timezone: string,
   openLocal: string,

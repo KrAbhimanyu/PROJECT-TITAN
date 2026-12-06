@@ -64,12 +64,38 @@ data class OrderApprovalDto(
     val expiresAtUtc: String
 )
 
+data class AssetAnalyticsResponse(
+    val instrumentId: String,
+    val symbol: String,
+    val assetClass: String,
+    val applicableRiskRules: List<String>,
+    val disallowedEquityMetricsOmitted: Boolean
+)
+
+data class PortfolioSummaryDto(
+    val totalEquityUsd: Double,
+    val cashUsd: Double,
+    val investedUsd: Double
+)
+
+data class PortfoliosResponse(
+    val summary: PortfolioSummaryDto
+)
+
 interface TitanApiService {
     @GET("api/v1/instruments")
     suspend fun getInstruments(
         @Query("assetClass") assetClass: String? = null,
         @Query("search") search: String? = null
     ): ApiEnvelope<InstrumentsResponse>
+
+    @GET("api/v1/instruments/{id}/asset-analytics")
+    suspend fun getInstrumentAssetAnalytics(
+        @Path("id") instrumentId: String
+    ): ApiEnvelope<AssetAnalyticsResponse>
+
+    @GET("api/v1/portfolios")
+    suspend fun getPortfolios(): ApiEnvelope<PortfoliosResponse>
 
     @GET("api/v1/risk/status")
     suspend fun getRiskStatus(): ApiEnvelope<RiskStatusResponse>

@@ -1,0 +1,50 @@
+# PROJECT TITAN — Least-Privilege IAM, Cloud SQL PITR & Cloud Monitoring Reference Configuration
+# Apply via Terraform or gcloud outside sandbox after project authorization.
+iamPolicy:
+  runtimeServiceAccounts:
+    staging: "titan-staging-runtime@<PROJECT_ID>.iam.gserviceaccount.com"
+    production: "titan-prod-runtime@<PROD_PROJECT_ID>.iam.gserviceaccount.com"
+  allowedRoles:
+    - "roles/cloudsql.client"
+    - "roles/secretmanager.secretAccessor" # Scoped per-secret only, never project-wide
+    - "roles/logging.logWriter"
+    - "roles/monitoring.metricWriter"
+  explicitlyForbiddenRoles:
+    - "roles/owner"
+    - "roles/editor"
+    - "roles/iam.securityAdmin"
+    - "roles/cloudsql.admin"
+
+cloudSqlBackupAndPitr:
+  region: "asia-southeast1"
+  automatedBackupsEnabled: true
+  backupStartTimeUtc: "18:00"
+  retainedBackups: 14
+  pointInTimeRecoveryEnabled: true
+  transactionLogRetentionDays: 7
+  requireSsl: true
+  targetRpoMinutes: 5 # Target only until validated by live Cloud SQL PITR drill
+  targetRtoMinutes: 60
+
+httpsAndDomainReadiness:
+  tlsMinimumVersion: "TLS_1_2"
+  hstsEnabled: true
+  managedCertificate: "google-managed-ssl"
+  cloudArmorWafRecommended: true
+
+monitoringAlerts:
+  - name: "titan-http-5xx-rate-high"
+    condition: "5xx error rate > 1% over 5 minutes"
+    severity: "SEV-2"
+  - name: "titan-p95-latency-breach"
+    condition: "p95 API latency > 1500ms over 5 minutes"
+    severity: "SEV-2"
+  - name: "titan-readiness-probe-failure"
+    condition: "GET /api/v1/health/ready returns HTTP 503 for 2 consecutive checks"
+    severity: "SEV-1"
+  - name: "titan-ai-cost-cap-warning"
+    condition: "Daily AI spend exceeds 80% of AI_DAILY_COST_CAP_USD"
+    severity: "SEV-3"
+  - name: "titan-cloudsql-cpu-memory-high"
+    condition: "Cloud SQL CPU > 80% or disk utilization > 85% for 10 minutes"
+    severity: "SEV-2"

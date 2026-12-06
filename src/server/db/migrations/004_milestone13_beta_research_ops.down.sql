@@ -1,0 +1,11 @@
+-- Rollback Migration 004 (SQLite)
+DROP INDEX IF EXISTS idx_user_profiles_status;
+DROP INDEX IF EXISTS idx_research_reports_inst_ver;
+DROP INDEX IF EXISTS idx_user_feedback_user_status;
+DROP INDEX IF EXISTS idx_beta_invitations_status;
+DROP TABLE IF EXISTS research_reports;
+DROP TABLE IF EXISTS user_feedback;
+DROP TABLE IF EXISTS feature_flags;
+DROP TABLE IF EXISTS beta_invitations;
+DROP TABLE IF EXISTS beta_config;
+DROP TABLE IF EXISTS user_account_profiles;

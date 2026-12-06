@@ -102,14 +102,22 @@ describe('Milestone 10 Task 3 — PostgreSQL 16 Production Migration & Verificat
   });
 
   it('validates clean migration rollback (.down.sql) and re-application', async () => {
+    await rollbackPostgresMigration(pg, '005_milestone15_pilot_security_dr_compliance.pg');
+    await rollbackPostgresMigration(pg, '004_milestone14_beta_activation_ai_commercial.pg');
+    await rollbackPostgresMigration(pg, '003_milestone13_beta_research_ops.pg');
+    await rollbackPostgresMigration(pg, '002_watchlists.pg');
     await rollbackPostgresMigration(pg, '001_initial_schema.pg');
     const tablesAfterDown = await pg.query<{ tablename: string }>(
-      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = 'holdings'"
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('holdings', 'watchlists', 'research_reports', 'provider_entitlements', 'user_subscriptions', 'security_assessment_findings', 'beta_pilot_cohorts', 'dr_drill_runs', 'legal_compliance_reviews')"
     );
     expect(tablesAfterDown.rows).toHaveLength(0);
 
-    // Re-apply forward migration cleanly
+    // Re-apply forward migrations cleanly
     const reapplied = await runPostgresMigrations(pg);
     expect(reapplied.applied).toContain('001_initial_schema.pg');
+    expect(reapplied.applied).toContain('002_watchlists.pg');
+    expect(reapplied.applied).toContain('003_milestone13_beta_research_ops.pg');
+    expect(reapplied.applied).toContain('004_milestone14_beta_activation_ai_commercial.pg');
+    expect(reapplied.applied).toContain('005_milestone15_pilot_security_dr_compliance.pg');
   });
 });

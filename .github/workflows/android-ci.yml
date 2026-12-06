@@ -1,52 +1,123 @@
-name: PROJECT TITAN — Android CI Verification
+name: PROJECT TITAN — Android CI, Unit/Emulator Tests & Debug APK
 
 on:
   push:
+    branches: ['main', 'develop']
     paths:
       - 'android/**'
       - '.github/workflows/android-ci.yml'
   pull_request:
+    branches: ['main']
     paths:
       - 'android/**'
       - '.github/workflows/android-ci.yml'
+  workflow_dispatch:
+    inputs:
+      run_emulator_tests:
+        description: 'Run Android instrumentation tests on API 34 emulator'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: titan-android-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  android-build-and-test:
-    name: Kotlin Compile, Unit Tests & Debug APK
+  android-build-and-unit-tests:
+    name: JDK 17 Build, Lint, Room/Retrofit/Security Unit Tests & Debug APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: android
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK (API 35 & Build Tools)
+        uses: android-actions/setup-android@b86a33658367763719152946032831572297478b # v3.2.2
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Install required Android SDK platforms & build-tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@af1da67850ed9a4cedd57bfd976089dd991e2582 # v4.3.1
         with:
           gradle-version: '8.10.2'
 
-      - name: Run Kotlin unit tests
+      - name: Run Kotlin unit tests (Retrofit, Gson, Room migration, stale data & Risk Guardian locks)
         run: gradle testDebugUnitTest --stacktrace
 
       - name: Run Android Lint
         run: gradle lintDebug --stacktrace
 
-      - name: Assemble Debug APK
+      - name: Assemble Debug APK (unsigned debug build — NOT a signed production release)
         run: gradle assembleDebug --stacktrace
 
+      - name: Record Debug APK artifact metadata & SHA-256
+        run: |
+          ls -lh app/build/outputs/apk/debug/*.apk
+          sha256sum app/build/outputs/apk/debug/*.apk
+
+      - name: Verify release Kotlin compilation (never creates or commits signing keys)
+        run: gradle compileReleaseKotlin --stacktrace
+
       - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: project-titan-debug-apk
+          name: project-titan-debug-apk-build-${{ github.run_number }}-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+      - name: Upload Unit Test & Lint Reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: project-titan-android-reports-build-${{ github.run_number }}
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/reports/lint-results-debug.html
+          retention-days: 14
+
+  android-emulator-instrumentation:
+    name: Emulator Instrumentation Verification (API 34)
+    needs: android-build-and-unit-tests
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_emulator_tests == 'true'
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@af1da67850ed9a4cedd57bfd976089dd991e2582 # v4.3.1
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Run instrumentation tests on Android API 34 emulator
+        uses: reactivecircus/android-emulator-runner@e80c82795e0b844be3b1dc065f30035340223828 # v2.33.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          working-directory: android
+          script: gradle connectedDebugAndroidTest --stacktrace

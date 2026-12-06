@@ -1,0 +1,173 @@
+name: PROJECT TITAN — CI/CD Verification & Approval-Gated Deployment
+
+on:
+  push:
+    branches: ['main', 'develop']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Target deployment environment (staging or production)'
+        required: false
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: titan-cicd-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci-validate:
+    name: TypeScript Lint, Audit, Migration Parity, Tests, Bundle Secret Scan & Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TITAN_ENV: test
+      NODE_ENV: test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Dependency vulnerability audit (fail on high/critical)
+        run: npm audit --audit-level=high
+
+      - name: Run full Vitest regression suite (including migration forward/rollback)
+        run: npm test
+
+      - name: Build production frontend bundle
+        run: npm run build
+
+      - name: Verify pre-deploy migrations, smoke tests, E2E + bundle secret scan & DR drill
+        run: |
+          PORT=3099 TITAN_ENV=test npx tsx server.ts &
+          SERVER_PID=$!
+          sleep 4
+          node deploy/verify-migrations.mjs
+          node deploy/smoke-test.mjs http://127.0.0.1:3099
+          node deploy/e2e-staging-validate.mjs http://127.0.0.1:3099
+          node deploy/dr-restore-drill.mjs
+          kill $SERVER_PID
+
+      - name: Upload production web bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: project-titan-web-dist-${{ github.run_number }}
+          path: dist/
+          retention-days: 14
+
+  deploy-staging:
+    name: Deploy to Staging (Cloud Run) & Verify Live Health
+    needs: ci-validate
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event.inputs.deploy_target == 'staging')
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Guard — verify Cloud Run staging secrets configured
+        run: |
+          if [ -z "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ] || [ -z "${{ secrets.GCP_PROJECT_ID }}" ] || [ -z "${{ secrets.GCP_STAGING_DEPLOY_SA }}" ]; then
+            echo "BLOCKED_EXTERNAL: GCP Workload Identity secrets not configured for staging deployment."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@ba79af03959ebeac9769e648f473a284504d9193 # v2.1.10
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_STAGING_DEPLOY_SA }}
+
+      - name: Deploy container revision to Cloud Run staging (least-privilege runtime SA + Secret Manager)
+        run: |
+          gcloud run deploy project-titan-staging \
+            --source . \
+            --region asia-southeast1 \
+            --project "${{ secrets.GCP_PROJECT_ID }}" \
+            --service-account "titan-staging-runtime@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
+            --add-cloudsql-instances "${{ secrets.GCP_STAGING_CLOUDSQL_CONNECTION }}" \
+            --min-instances 0 \
+            --max-instances 5 \
+            --cpu 1 \
+            --memory 1Gi \
+            --set-env-vars "NODE_ENV=production,TITAN_ENV=staging,LOG_FORMAT=json,TITAN_BUILD_VERSION=${GITHUB_SHA::8}" \
+            --set-secrets "GEMINI_API_KEY=titan-staging-gemini-api-key:latest,DATABASE_URL=titan-staging-database-url:latest,TITAN_JWT_SECRET=titan-staging-jwt-secret:latest,TITAN_ADMIN_PASSCODE=titan-staging-admin-passcode:latest" \
+            --no-allow-unauthenticated
+
+      - name: Verify deployed Cloud Run staging HTTPS URL, build version & smoke tests
+        run: |
+          STAGING_URL=$(gcloud run services describe project-titan-staging --region asia-southeast1 --project "${{ secrets.GCP_PROJECT_ID }}" --format='value(status.url)')
+          echo "Verified Staging URL: ${STAGING_URL}"
+          node deploy/smoke-test.mjs "${STAGING_URL}"
+
+  deploy-production:
+    name: Approval-Gated Production Deployment (Manual Approval Required)
+    needs: deploy-staging
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.deploy_target == 'production'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Guard — verify production deployment approval & secrets
+        run: |
+          if [ -z "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ] || [ -z "${{ secrets.GCP_PROD_PROJECT_ID }}" ] || [ -z "${{ secrets.GCP_PROD_DEPLOY_SA }}" ]; then
+            echo "BLOCKED_EXTERNAL: Production GCP credentials not configured."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud Production
+        uses: google-github-actions/auth@ba79af03959ebeac9769e648f473a284504d9193 # v2.1.10
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_PROD_DEPLOY_SA }}
+
+      - name: Deploy new production revision with 0% initial traffic (canary/rollback safe)
+        run: |
+          gcloud run deploy project-titan-prod \
+            --source . \
+            --region asia-southeast1 \
+            --project "${{ secrets.GCP_PROD_PROJECT_ID }}" \
+            --service-account "titan-prod-runtime@${{ secrets.GCP_PROD_PROJECT_ID }}.iam.gserviceaccount.com" \
+            --add-cloudsql-instances "${{ secrets.GCP_PROD_CLOUDSQL_CONNECTION }}" \
+            --no-traffic \
+            --tag "rc-${GITHUB_SHA::8}" \
+            --set-env-vars "NODE_ENV=production,TITAN_ENV=production,LOG_FORMAT=json,TITAN_BUILD_VERSION=${GITHUB_SHA::8}" \
+            --set-secrets "GEMINI_API_KEY=titan-prod-gemini-api-key:latest,DATABASE_URL=titan-prod-database-url:latest,TITAN_JWT_SECRET=titan-prod-jwt-secret:latest,TITAN_ADMIN_PASSCODE=titan-prod-admin-passcode:latest"
+
+      - name: Run smoke tests against tagged candidate revision before traffic shift
+        if: ${{ vars.PROD_CANARY_URL != '' }}
+        run: node deploy/smoke-test.mjs "${{ vars.PROD_CANARY_URL }}"
+
+      - name: Shift traffic to verified revision (rollback via ./deploy/rollback-cloudrun.sh)
+        run: |
+          gcloud run services update-traffic project-titan-prod \
+            --region asia-southeast1 \
+            --project "${{ secrets.GCP_PROD_PROJECT_ID }}" \
+            --to-tags "rc-${GITHUB_SHA::8}=100"

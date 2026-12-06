@@ -474,6 +474,24 @@ export function InstrumentResearchWorkspace({
   onTradePaperInstrument: (id: string) => void;
 }) {
   const [bundle, setBundle] = useState<ResearchBundle | null>(null);
+  const [provenance, setProvenance] = useState<{
+    providerId: string;
+    providerName: string;
+    dataStatus: string;
+    observationTimestampUtc: string;
+    dataAgeSeconds: number;
+    dataFreshnessLabel: string;
+    marketSession: string;
+    marketSessionIsOpen: boolean;
+    marketSessionNote: string;
+    lastSuccessfulSyncUtc: string | null;
+    entitlementStatus: string;
+    displayRights: string;
+    redistributionRights: string;
+    isLiveAuthorized: boolean;
+    displayNotice: string;
+    dataLimitations: string[];
+  } | null>(null);
   const [asOfDate, setAsOfDate] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -484,8 +502,29 @@ export function InstrumentResearchWorkspace({
       setError(null);
       try {
         const q = asOfDate ? `?asOfDate=${encodeURIComponent(asOfDate)}` : '';
-        const res = await apiRequest<ResearchBundle>(`/instruments/${encodeURIComponent(instrumentId)}${q}`);
+        const [res, provRes] = await Promise.all([
+          apiRequest<ResearchBundle>(`/instruments/${encodeURIComponent(instrumentId)}${q}`),
+          apiRequest<{
+            providerId: string;
+            providerName: string;
+            dataStatus: string;
+            observationTimestampUtc: string;
+            dataAgeSeconds: number;
+            dataFreshnessLabel: string;
+            marketSession: string;
+            marketSessionIsOpen: boolean;
+            marketSessionNote: string;
+            lastSuccessfulSyncUtc: string | null;
+            entitlementStatus: string;
+            displayRights: string;
+            redistributionRights: string;
+            isLiveAuthorized: boolean;
+            displayNotice: string;
+            dataLimitations: string[];
+          }>(`/markets/provenance/${encodeURIComponent(instrumentId)}`).catch(() => null),
+        ]);
         setBundle(res.data);
+        setProvenance(provRes?.data ?? null);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Unable to load instrument research.');
       } finally {
@@ -508,56 +547,119 @@ export function InstrumentResearchWorkspace({
     close: b.close,
     volume: b.volume,
   }));
+  const isSimulated = (provenance?.dataStatus ?? instrument.dataMode) === 'SIMULATED_RESEARCH';
+  const formatAge = (secs: number) => {
+    if (secs >= 86400) return `${(secs / 86400).toFixed(1)}d (${secs.toLocaleString()}s)`;
+    if (secs >= 3600) return `${(secs / 3600).toFixed(1)}h (${secs.toLocaleString()}s)`;
+    return `${secs}s`;
+  };
 
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>{instrument.exchangeCode}</span>
-            <span>·</span>
-            <span>{instrument.assetClass}</span>
-            <span>·</span>
-            <span>{instrument.subClass}</span>
-            <span>·</span>
-            <span>{instrument.sector}</span>
-            {instrument.isin && (
-              <>
-                <span>·</span>
-                <span className="font-mono">ISIN {instrument.isin}</span>
-              </>
-            )}
+      <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span>{instrument.exchangeCode}</span>
+              <span>·</span>
+              <span>{instrument.assetClass}</span>
+              <span>·</span>
+              <span>{instrument.subClass}</span>
+              <span>·</span>
+              <span>{instrument.sector}</span>
+              {instrument.isin && (
+                <>
+                  <span>·</span>
+                  <span className="font-mono">ISIN {instrument.isin}</span>
+                </>
+              )}
+            </div>
+            <h1 className="mt-1 text-xl font-semibold text-slate-900 dark:text-slate-100">
+              {instrument.canonicalName} <span className="font-mono text-slate-500 dark:text-slate-400 text-base">({instrument.symbol})</span>
+            </h1>
+            <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+              {isSimulated ? 'SIMULATED RESEARCH — NOT LIVE EXCHANGE MARKET DATA' : `MARKET DATA STATUS: ${provenance?.dataStatus ?? instrument.dataMode}`}
+            </p>
           </div>
-          <h1 className="mt-1 text-xl font-semibold text-slate-900 dark:text-slate-100">
-            {instrument.canonicalName} <span className="font-mono text-slate-500 dark:text-slate-400 text-base">({instrument.symbol})</span>
-          </h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Provenance: {instrument.providerId} ({instrument.dataMode}) · Updated {formatUtcShort(instrument.asOfUtc)}
-          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="text-right mr-2">
+              <p className="text-[11px] uppercase tracking-wider font-semibold text-amber-700 dark:text-amber-400">
+                {isSimulated ? 'SIMULATED RESEARCH VALUE' : (provenance?.dataStatus ?? instrument.dataMode)}
+              </p>
+              <p className="text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {formatMoney(instrument.lastPrice, instrument.currency)}
+              </p>
+              <p className={`text-xs font-mono tabular-nums ${instrument.changePct >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                {formatSignedPct(instrument.changePct)} · Range {formatMoney(instrument.dayLow, instrument.currency)}–{formatMoney(instrument.dayHigh, instrument.currency)}
+              </p>
+            </div>
+            <button
+              onClick={() => onRunAiForInstrument(instrument.id)}
+              className="px-4 py-2 text-xs font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-md whitespace-nowrap shrink-0"
+            >
+              Run AI Debate
+            </button>
+            <button
+              onClick={() => onTradePaperInstrument(instrument.id)}
+              className="px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md whitespace-nowrap shrink-0"
+            >
+              Paper Order
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="text-right mr-2">
-            <p className="text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-              {formatMoney(instrument.lastPrice, instrument.currency)}
-            </p>
-            <p className={`text-xs font-mono tabular-nums ${instrument.changePct >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-              {formatSignedPct(instrument.changePct)} · Range {formatMoney(instrument.dayLow, instrument.currency)}–{formatMoney(instrument.dayHigh, instrument.currency)}
-            </p>
+        {/* Truthful 8-Field Market Data Provenance Panel */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Source</span>
+            <span className="font-medium text-slate-900 dark:text-slate-100">
+              {provenance?.providerName ?? instrument.providerId} ({provenance?.providerId ?? instrument.providerId})
+            </span>
           </div>
-          <button
-            onClick={() => onRunAiForInstrument(instrument.id)}
-            className="px-4 py-2 text-xs font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-md whitespace-nowrap shrink-0"
-          >
-            Run AI Debate
-          </button>
-          <button
-            onClick={() => onTradePaperInstrument(instrument.id)}
-            className="px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md whitespace-nowrap shrink-0"
-          >
-            Paper Order
-          </button>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Status</span>
+            <span className="font-semibold text-amber-700 dark:text-amber-400">
+              {isSimulated ? 'SIMULATED RESEARCH' : (provenance?.dataStatus ?? instrument.dataMode)}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Observed Time (UTC)</span>
+            <span className="font-mono text-slate-900 dark:text-slate-100">
+              {formatUtcShort(provenance?.observationTimestampUtc ?? instrument.asOfUtc)}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Data Age</span>
+            <span className="font-mono text-slate-900 dark:text-slate-100">
+              {formatAge(provenance?.dataAgeSeconds ?? instrument.freshnessSeconds)}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Market Session</span>
+            <span className="text-slate-900 dark:text-slate-100">
+              {provenance?.marketSessionNote ?? 'Session schedule loaded'} ({provenance?.marketSession ?? instrument.exchangeCode})
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Entitlement</span>
+            <span className="text-slate-900 dark:text-slate-100">
+              {provenance?.entitlementStatus ?? 'INTERNAL_SIMULATION_ONLY'} · Live Auth: {provenance?.isLiveAuthorized ? 'YES' : 'NO'}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Data Freshness</span>
+            <span className="text-slate-900 dark:text-slate-100">
+              {provenance?.dataFreshnessLabel ?? 'Static SQLite seed (never externally synced)'}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 block">Data Limitations</span>
+            <span className="text-slate-700 dark:text-slate-300">
+              {provenance?.dataLimitations?.[0] ?? 'Synthetic research dataset — zero external exchange calls; no live execution.'}
+            </span>
+          </div>
         </div>
       </div>
 

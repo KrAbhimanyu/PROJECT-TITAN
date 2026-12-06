@@ -26,9 +26,17 @@ describe('Milestone 10 Tasks 5 & 6 — AI Agent Evaluation & Market Data Readine
       expect(rg.executionStatus).toBe('DETERMINISTIC_ENGINE');
       expect(rg.modelIdentifier).toMatch(/non-LLM/i);
 
-      // Verify contract-only agents are honestly disclosed (never falsely claimed executable)
+      // Milestone 11 Task 5: all 5 previously contract-only agents are now executable DB-backed specialists
+      const specialistExecutors = audit.filter((a) => a.executionStatus === 'EXECUTABLE_SPECIALIST_ENDPOINT');
+      expect(specialistExecutors.map((a) => a.id).sort()).toEqual([
+        'agent-06',
+        'agent-08',
+        'agent-13',
+        'agent-16',
+        'agent-20',
+      ]);
       const contractOnly = audit.filter((a) => a.executionStatus === 'METADATA_CONTRACT_ONLY');
-      expect(contractOnly.length).toBeGreaterThan(0);
+      expect(contractOnly).toHaveLength(0);
 
       // Every LLM agent must be prohibited from modifying risk rules or submitting live orders
       for (const a of audit) {

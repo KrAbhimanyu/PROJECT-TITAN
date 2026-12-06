@@ -16,7 +16,49 @@ export interface PgExecutor {
 }
 
 /**
- * Production PostgreSQL 16 Pool adapter (activates when DATABASE_URL is configured).
+ * Production Cloud SQL PostgreSQL 16 Pool adapter using the Object Method
+ * (SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME) — supports Unix sockets and TCP cleanly.
+ */
+export function createCloudSqlPoolExecutor(options?: {
+  useAdminRole?: boolean;
+  max?: number;
+  connectionTimeoutMillis?: number;
+}): PgExecutor & { pool: Pool } {
+  const useAdmin = options?.useAdminRole ?? false;
+  const pool = new Pool({
+    host: process.env.SQL_HOST,
+    port: 5432,
+    user: useAdmin ? process.env.SQL_ADMIN_USER : process.env.SQL_USER,
+    password: useAdmin ? process.env.SQL_ADMIN_PASSWORD : process.env.SQL_PASSWORD,
+    database: process.env.SQL_DB_NAME,
+    max: options?.max ?? 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: options?.connectionTimeoutMillis ?? 15_000,
+    ssl: false,
+  });
+
+  pool.on('error', (err) => {
+    console.error('[TITAN pg-pool] Idle PostgreSQL client error:', err.message);
+  });
+
+  return {
+    engine: 'pg-pool',
+    pool,
+    async exec(sql: string) {
+      await pool.query(sql);
+    },
+    async query<T = Record<string, unknown>>(sql: string, params?: unknown[]) {
+      const res = await pool.query(sql, params);
+      return { rows: res.rows as T[], rowCount: res.rowCount ?? res.rows.length };
+    },
+    async close() {
+      await pool.end();
+    },
+  };
+}
+
+/**
+ * Production PostgreSQL 16 Pool adapter (generic connection string helper).
  */
 export function createPgPoolExecutor(connectionString: string, config?: Partial<PoolConfig>): PgExecutor {
   const pool = new Pool({

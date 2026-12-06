@@ -25,6 +25,10 @@ class TitanContractConsistencyTest {
     private class FailingApi : TitanApiService {
         override suspend fun getInstruments(assetClass: String?, search: String?) =
             throw IllegalStateException("Network unavailable")
+        override suspend fun getInstrumentAssetAnalytics(instrumentId: String) =
+            throw IllegalStateException("Network unavailable")
+        override suspend fun getPortfolios() =
+            throw IllegalStateException("Network unavailable")
         override suspend fun getRiskStatus() =
             throw IllegalStateException("Network unavailable")
         override suspend fun requestOrderApproval(bearerToken: String?, body: OrderApprovalRequest) =
