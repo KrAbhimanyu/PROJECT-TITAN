@@ -1,0 +1,8 @@
+{
+  "name": "PROJECT TITAN",
+  "description": "Global Financial Intelligence & Wealth Operating System — Intelligence Before Investment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

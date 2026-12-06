@@ -1,0 +1,24 @@
+# PROJECT TITAN — Master Feature Acceptance Matrix & Registry
+
+Statuses: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `IMPLEMENTED` | `TESTED` | `VERIFIED` | `RELEASED`
+
+| Feature ID | Division & Description | Priority | Backend | Database | Web UI | Android | Testing | Security | Known Limitations / Blockers |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `TITAN-01` | Div 1: Global Multi-Asset Registry (Equities, Bonds, FX, Commodities, Derivatives, Funds, Digital Assets) | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Simulated research OHLCV until licensed vendor key configured |
+| `TITAN-02` | Div 2: Global Monitor, Scanner, Technicals, Fundamentals, Corporate Actions, Watchlists | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Institutional FII/DII live feed requires exchange license |
+| `TITAN-03` | Div 3: Exchange Registry, Session & Holiday Calendar, Provenance, Point-in-Time OHLCV | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Timezone normalized to UTC + exchange local display |
+| `TITAN-04` | Div 4: TITAN 20-Agent AI Brain, Multi-Agent Debate, Confidence Decomposition, Search Grounding | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Requires `GEMINI_API_KEY` server-side secret |
+| `TITAN-05` | Div 5: Market Memory & Relational Knowledge Graph with Provenance & Confidence | P1 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Relational PostgreSQL/SQLite graph; dedicated graph DB deferred |
+| `TITAN-06` | Div 6: Quant Prediction Lab, Walk-Forward Model Tournament, Calibration, Drift & Promotion Gate | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | NOT_STARTED | TESTED | VERIFIED | Model promotion requires admin role approval |
+| `TITAN-07` | Div 7: Strategy Builder, Realistic Cost/Slippage Backtester, Market Replay, Paper Trading | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Simulated results do not guarantee future returns |
+| `TITAN-08` | Div 8: Independent Risk Guardian (13 Controls, Kill Switch, Preservation Mode, Veto Enforcement) | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Zero LLM override path; audited in `risk_decisions` |
+| `TITAN-09` | Div 9: Multi-Currency Portfolio, Allocation, HHI, Correlation, Drawdown & Digital Twin Scenarios | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Digital Twin strictly labeled as hypothetical scenarios |
+| `TITAN-10` | Div 10: Mutual Funds, SIP Inflation Simulator, ETF Tracking Error, Bond YTM/Duration/Convexity | P1 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | NOT_STARTED | TESTED | VERIFIED | Fund overlap & NAV history use reference dataset unless licensed |
+| `TITAN-11` | Div 11: Personal Finance Copilot, Goals, Retirement Simulator, Jurisdiction Tax Estimator, Journal & Behavioural Risk | P1 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | NOT_STARTED | TESTED | VERIFIED | Tax estimates are informational, not CPA/CA determinations |
+| `TITAN-12` | Div 12: Provider-Independent Broker Adapters & 11-Step Exact-Order SHA-256 Approval | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | **BLOCKED** for live broker orders pending official OAuth & regulatory licensing |
+| `TITAN-13` | Div 13: Responsive Web Application (All Workspaces, Light/Dark Theme, Loading/Empty/Error/Stale States) | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | N/A | TESTED | VERIFIED | Verified in Vite build and live Express server |
+| `TITAN-14` | Div 14: Native Android App (Kotlin, Jetpack Compose, Retrofit, Room Offline Cache, Keystore) | P1 | IMPLEMENTED | IMPLEMENTED | N/A | IMPLEMENTED | BLOCKED | VERIFIED | **BLOCKED** for local APK compile in container (no Android SDK/Gradle installed) |
+| `TITAN-15` | Div 15: Global Financial & Economic Calendar (Central Banks, CPI, GDP, Earnings, Dividends, Holidays) | P1 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | Displays source & publication UTC timestamps |
+| `TITAN-16` | Div 16: Security, Scrypt Auth, Bearer Sessions, RBAC, Prompt-Injection Guard, Audit Trails, Compliance Matrix | P0 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | TESTED | VERIFIED | First-run admin setup claims workspace cleanly |
+| `TITAN-17` | Div 17: Observability, Request IDs, Health Probes, Provider Health & Incident Registry | P1 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | N/A | TESTED | VERIFIED | External Prometheus/Sentry exporters ready for deployment |
+| `TITAN-18` | Div 18: 5-Tier Subscription & Entitlements Architecture + Unit Economics Model | P2 | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | N/A | TESTED | VERIFIED | External payment gateway deferred pending authorization |

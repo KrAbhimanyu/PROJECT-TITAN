@@ -1,0 +1,38 @@
+-- PROJECT TITAN — PostgreSQL 16 Rollback for Migration 001
+DROP TRIGGER IF EXISTS trg_audit_logs_immutable ON audit_logs;
+DROP FUNCTION IF EXISTS titan_enforce_audit_immutability();
+DROP POLICY IF EXISTS portfolios_tenant_isolation ON portfolios;
+
+DROP TABLE IF EXISTS audit_logs CASCADE;
+DROP TABLE IF EXISTS incidents CASCADE;
+DROP TABLE IF EXISTS entitlements CASCADE;
+DROP TABLE IF EXISTS broker_connections CASCADE;
+DROP TABLE IF EXISTS economic_events CASCADE;
+DROP TABLE IF EXISTS alerts CASCADE;
+DROP TABLE IF EXISTS investment_journal CASCADE;
+DROP TABLE IF EXISTS sips CASCADE;
+DROP TABLE IF EXISTS financial_goals CASCADE;
+DROP TABLE IF EXISTS knowledge_graph_edges CASCADE;
+DROP TABLE IF EXISTS knowledge_graph_entities CASCADE;
+DROP TABLE IF EXISTS data_quality_events CASCADE;
+DROP TABLE IF EXISTS ai_telemetry CASCADE;
+DROP TABLE IF EXISTS agent_runs CASCADE;
+DROP TABLE IF EXISTS quant_models CASCADE;
+DROP TABLE IF EXISTS backtest_runs CASCADE;
+DROP TABLE IF EXISTS strategies CASCADE;
+DROP TABLE IF EXISTS broker_reconciliation_queue CASCADE;
+DROP TABLE IF EXISTS paper_orders CASCADE;
+DROP TABLE IF EXISTS order_approvals CASCADE;
+DROP TABLE IF EXISTS risk_decisions CASCADE;
+DROP TABLE IF EXISTS risk_rules CASCADE;
+DROP TABLE IF EXISTS tax_lots CASCADE;
+DROP TABLE IF EXISTS holdings CASCADE;
+DROP TABLE IF EXISTS portfolios CASCADE;
+DROP TABLE IF EXISTS corporate_actions CASCADE;
+DROP TABLE IF EXISTS fundamentals CASCADE;
+DROP TABLE IF EXISTS ohlcv_bars CASCADE;
+DROP TABLE IF EXISTS instruments CASCADE;
+DROP TABLE IF EXISTS exchanges CASCADE;
+DROP TABLE IF EXISTS sessions CASCADE;
+DROP TABLE IF EXISTS users CASCADE;
+DELETE FROM schema_migrations WHERE version = '001_initial_schema.pg';
